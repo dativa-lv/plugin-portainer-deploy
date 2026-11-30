@@ -69,6 +69,11 @@ func (p *Plugin) checkImages(ctx context.Context) error {
 		rulesErr = lintStacks(stacks)
 	}
 
+	var configsErr error
+	if p.Settings.StackConfigs {
+		configsErr = checkStackConfigs(stacks, changedFiles())
+	}
+
 	privateRegistries, err := normalizeRegistryHosts(p.Settings.RegistryHosts)
 	if err != nil {
 		return err
@@ -87,7 +92,7 @@ func (p *Plugin) checkImages(ctx context.Context) error {
 		}
 	}
 
-	return errors.Join(rulesErr, verifier.verifyAll(ctx, stackImages(stacks)))
+	return errors.Join(rulesErr, configsErr, verifier.verifyAll(ctx, stackImages(stacks)))
 }
 
 // normalizeRegistryHosts converts hosts to the names image references resolve to.

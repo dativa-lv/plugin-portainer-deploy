@@ -23,10 +23,6 @@ func logGroup(title string) {
 // Validate handles the settings validation of the plugin.
 func (p *Plugin) Validate() error {
 	if p.Settings.ImagesCheck {
-		if p.configsMode() {
-			return errors.New("images-check and configs cannot be used together")
-		}
-
 		return nil
 	}
 
@@ -46,8 +42,8 @@ func (p *Plugin) Validate() error {
 		return errors.New("public and teams cannot be used together")
 	}
 
-	if p.configsMode() {
-		return p.validateConfigs()
+	if p.Settings.StackConfigs && p.Settings.StackPath == "" {
+		return errors.New("stack-configs requires stack-path")
 	}
 
 	if p.Settings.StackName == "" {
@@ -158,15 +154,6 @@ func (p *Plugin) Execute(ctx context.Context) error {
 		}
 	}
 
-	// Parse Teams once here so the client receives a clean []string.
-	var teams []string
-
-	for t := range strings.SplitSeq(p.Settings.Teams, ",") {
-		if trimmed := strings.TrimSpace(t); trimmed != "" {
-			teams = append(teams, trimmed)
-		}
-	}
-
 	// Prepare the client configuration
 	config := Client{
 		APIKey:            p.Settings.APIKey,
@@ -176,7 +163,7 @@ func (p *Plugin) Execute(ctx context.Context) error {
 		StackPath:         p.Settings.StackPath,
 		ServiceName:       p.Settings.ServiceName,
 		Prune:             p.Settings.Prune,
-		Teams:             teams,
+		Teams:             teamNames(p.Settings.Teams),
 		Public:            p.Settings.Public,
 		RunningCheck:      p.Settings.RunningCheck,
 		RunningTimeout:    p.Settings.RunningTimeout,
@@ -188,10 +175,6 @@ func (p *Plugin) Execute(ctx context.Context) error {
 	client, err := NewClient(p, config)
 	if err != nil {
 		return fmt.Errorf("failed to initialize client: %w", err)
-	}
-
-	if p.configsMode() {
-		return p.syncConfigs(ctx, client)
 	}
 
 	logGroup("Connect to Portainer environment " + p.Settings.ServerEnvironment)
@@ -209,6 +192,10 @@ func (p *Plugin) Execute(ctx context.Context) error {
 		}
 
 		return p.runPostUpdateChecks(ctx, client, endpointID, "Services updated")
+	}
+
+	if err := p.syncStackConfigs(ctx, client, endpointID); err != nil {
+		return err
 	}
 
 	swarmID, err := client.GetSwarmID(ctx, endpointID)
@@ -261,6 +248,19 @@ func (p *Plugin) Execute(ctx context.Context) error {
 	}
 
 	return p.runPostUpdateChecks(ctx, client, endpointID, "Stack deployed")
+}
+
+// teamNames splits the comma separated teams setting into clean names.
+func teamNames(setting string) []string {
+	var teams []string
+
+	for t := range strings.SplitSeq(setting, ",") {
+		if trimmed := strings.TrimSpace(t); trimmed != "" {
+			teams = append(teams, trimmed)
+		}
+	}
+
+	return teams
 }
 
 func (p *Plugin) runPostUpdateChecks(ctx context.Context, client *Client, endpointID int, prefix string) error {

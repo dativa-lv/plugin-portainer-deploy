@@ -35,9 +35,7 @@ type Settings struct {
 	RegistryHosts      []string
 	RegistryUsername   string
 	RegistryPassword   string
-	ConfigsJSON        string
-
-	configEntries []ConfigEntry
+	StackConfigs       bool
 
 	// Timeouts parsed by Validate.
 	runningTimeout     time.Duration
@@ -216,11 +214,11 @@ func (p *Plugin) Flags() []cli.Flag {
 			Usage:       "Registry password or token for images-check",
 			Destination: &p.Settings.RegistryPassword,
 		},
-		&cli.StringFlag{
-			Name:        "configs",
-			Sources:     cli.EnvVars("PLUGIN_CONFIGS"),
-			Usage:       "List of Swarm configs (name and file) to create or rotate instead of deploying a stack",
-			Destination: &p.Settings.ConfigsJSON,
+		&cli.BoolFlag{
+			Name:        "stack-configs",
+			Sources:     cli.EnvVars("PLUGIN_STACK_CONFIGS"),
+			Usage:       "Create the stack's external Swarm configs from the configs folder next to the stack file",
+			Destination: &p.Settings.StackConfigs,
 		},
 	}
 }
