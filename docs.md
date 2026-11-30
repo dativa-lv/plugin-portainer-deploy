@@ -19,7 +19,7 @@ Portainer Deploy Plugin for Woodpecker-CI supports GitOps workflows by deploying
 - Run Docker Swarm job services (`replicated-job`, `global-job`), such as database migrations, and wait for them to complete. When updating services without a stack file, jobs run before the other services
 - Fail the step when Portainer reports a stack deployment error
 - Optionally poll a service health endpoint after the stack is running
-- Create and rotate Docker Swarm configs from files in Git (`configs` setting), restarting the stacks that use them
+- Create the [Swarm configs](#swarm-configs) of a stack from files in Git
 
 ## Example
 
@@ -83,9 +83,44 @@ steps:
 | `deploy-timeout` | `15m` | no | Timeout for Portainer to finish deploying the stack (Go duration, e.g. `5m`; `0` means no limit). Only applies to Portainer versions that deploy stacks in the background. |
 | `log-level` | `info` | no | Logging level |
 | `skip-verify` | `false` | _optional_ | Skips the SSL verification. |
-| `configs` | _empty_ | no | List of `name` + `file` entries. Instead of deploying a stack, create the Swarm configs that do not exist and rotate the ones whose content changed, stopping and starting the stacks that use them. Cannot be combined with `stack-name`, `stack-path`, `service-name`, `health-check` or `images-check`. |
+| `stack-configs` | `false` | no | Create the stack's external [Swarm configs](#swarm-configs) from the `configs` folder next to the stack file. |
 
-\* Required only when the corresponding feature is enabled. `stack-path` is required for stack deploys, and optional for service-update mode. `stack-name` is not used in configs mode.
+\* Required only when the corresponding feature is enabled. `stack-path` is required for stack deploys, and optional for service-update mode.
+
+## Swarm configs
+
+With `stack-configs: true`, a stack deploy creates the stack's `external: true` configs from Git. The content is in the `configs` folder next to the stack file, in the file named like the config without its version (any extension):
+
+```text
+dev/
+  app.yaml              # declares app_prompt_v6 with external: true
+  configs/
+    app_prompt.txt      # latest content
+```
+
+| File in Git | Config in Swarm | Result |
+| --- | --- | --- |
+| yes | no | config is created with the stack's access (`teams`, `public`) |
+| yes | yes, same content | nothing |
+| yes | yes, different content | error |
+| no | yes | warning |
+| no | no | error |
+
+Nothing is created or deployed when a check fails. Existing configs are never changed or deleted.
+
+To change a config, edit its file and use the next version in its name (`app_prompt_v6` -> `app_prompt_v7`) in the stack file. This is how Docker [rotates a config](https://docs.docker.com/engine/swarm/configs/#example-rotate-a-config).
+
+The version is the `_vN` or `-vN` at the end of the name (`app_prompt_v6`, `app-prompt-v6`, `installations_v7.json`). Any other name is used as it is.
+
+With `images-check`, Portainer is not contacted. The step only warns: about a config without a file, and about a changed config file whose stack file did not change. An unchanged version is an error only in the deploy.
+
+### Migration from the `configs` setting
+
+The `configs` setting (also used by the `portainer-api-dckr-config` plugin) is no longer supported.
+
+1. Delete the step with the `configs` setting.
+2. Move every config file to the `configs` folder next to its stack file and name it like the config without its version.
+3. Set `stack-configs: true` on the stack deploy step.
 
 ## Job services
 
