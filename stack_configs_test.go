@@ -284,3 +284,12 @@ func TestFlags_StackConfigsDisabledByDefault(t *testing.T) {
 		t.Fatal("stack-configs must be disabled by default")
 	}
 }
+
+func TestExternalConfigNames_SkipsLegacyExternalName(t *testing.T) {
+	stack := writeStack(t, "configs:\n  app:\n    external:\n      name: app_v1\n  other:\n    external: true\n", nil)
+
+	names, err := externalConfigNames(stack)
+	if err != nil || len(names) != 1 || names[0] != "other" {
+		t.Fatalf("externalConfigNames() = %v, %v, want [other]", names, err)
+	}
+}

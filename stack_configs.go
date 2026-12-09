@@ -63,6 +63,12 @@ func externalConfigNames(stackPath string) ([]string, error) {
 	var names []string
 
 	for key, config := range stack.Configs {
+		if _, legacy := config.External.(map[string]any); legacy {
+			log.Warn().Msgf("%s: config %s skipped: use external: true with name instead of external.name", stackPath, key)
+
+			continue
+		}
+
 		if config.External != true {
 			continue
 		}
@@ -104,7 +110,9 @@ func findConfigFile(dir, name string) (string, error) {
 
 	for _, entry := range entries {
 		file := entry.Name()
-		if !entry.IsDir() && (file == base || strings.TrimSuffix(file, filepath.Ext(file)) == base) {
+		namedLikeConfig := file == base || strings.TrimSuffix(file, filepath.Ext(file)) == base
+
+		if !entry.IsDir() && namedLikeConfig {
 			matches = append(matches, filepath.Join(dir, file))
 		}
 	}
@@ -269,6 +277,13 @@ func checkStackConfigs(stacks []loadedStack, changed []string) error {
 		}
 	}
 
+	warnUnusedConfigFiles(dirs, users)
+	warnChangedWithoutNewVersion(changed, users)
+
+	return errors.Join(problems...)
+}
+
+func warnUnusedConfigFiles(dirs map[string]bool, users map[string][]string) {
 	for _, dir := range slices.Sorted(maps.Keys(dirs)) {
 		entries, _ := os.ReadDir(dir) // no configs folder: nothing to report
 
@@ -279,7 +294,9 @@ func checkStackConfigs(stacks []loadedStack, changed []string) error {
 			}
 		}
 	}
+}
 
+func warnChangedWithoutNewVersion(changed []string, users map[string][]string) {
 	for _, file := range changed {
 		for _, stack := range users[file] {
 			if !slices.Contains(changed, stack) {
@@ -287,6 +304,4 @@ func checkStackConfigs(stacks []loadedStack, changed []string) error {
 			}
 		}
 	}
-
-	return errors.Join(problems...)
 }
