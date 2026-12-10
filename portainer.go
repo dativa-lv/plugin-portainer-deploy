@@ -27,7 +27,6 @@ type Client struct {
 	plugin            *Plugin
 	httpClient        *http.Client
 	pollInterval      time.Duration
-	retryDelay        time.Duration
 	ServerURL         string
 	ServerEnvironment string
 	APIKey            string
@@ -174,7 +173,6 @@ func NewClient(plugin *Plugin, c Client) (*Client, error) {
 		plugin:            plugin,
 		httpClient:        httpClient,
 		pollInterval:      5 * time.Second,
-		retryDelay:        time.Second,
 		ServerURL:         c.ServerURL,
 		ServerEnvironment: c.ServerEnvironment,
 		StackName:         c.StackName,
