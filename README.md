@@ -44,9 +44,10 @@ Define the plugin as a step in your `.woodpecker.yaml` and provide settings unde
 | `stack-rules` | `true` | no | Apply the [stack rules](#stack-rules). Set to `false` to skip them. |
 | `images-check` | `false` | no | Lint-only mode, nothing is deployed: lint the stack files matching `stack-path` (glob) for YAML syntax errors, duplicate keys, undeclared aliases and the [stack rules](#stack-rules), and fail if any of their images does not exist. With an empty `stack-path`, every `*.yaml`/`*.yml` file outside dot-directories (e.g. `.git`, `.woodpecker`) is scanned. |
 | `registry-hosts` | _empty_ | no | Comma-separated registry hosts that receive `registry-username`/`registry-password`. Other registries are checked anonymously. |
-| `registry-username` | _empty_ | no | Registry username for `images-check` |
-| `registry-password` | _empty_ | no | Registry password or token for `images-check` |
+| `registry-username` | _empty_ | no | Registry username for `images-check` and `pull-progress` |
+| `registry-password` | _empty_ | no | Registry password or token for `images-check` and `pull-progress` |
 | `stack-configs` | `false` | no | Create the stack's external [Swarm configs](#swarm-configs) from the `configs` folder next to the stack file. |
+| `pull-progress` | `false` | no | Show the download progress of images during the running check. See [Deploy progress](#deploy-progress). |
 
 \* Required only when the corresponding feature is enabled. `stack-path` is required for stack deploys, and optional for service-update mode.
 
@@ -181,6 +182,27 @@ Services with `deploy.mode: replicated-job` or `global-job` run to completion in
 - The running check does not count replicas for job services. A global job is complete when every ready, active node that got a task has a completed task. A global job that gets no task on any ready, active node (e.g. because of placement constraints) does not complete and fails at `job-timeout`.
 
 Jobs are updated through Portainer's Docker API proxy, because Portainer's force-update endpoint cannot update jobs. The new image is pulled with the credentials of the Portainer registry whose URL matches the image's registry host (e.g. `git.example.com` for `git.example.com/org/app:tag`); images without a matching registry are pulled without credentials. If the service changes while the plugin updates a job, the update is retried. With a non-administrator API key, Portainer's resource and security restrictions for service updates apply.
+
+## Deploy progress
+
+During the running check, the plugin logs one line for each service that is not ready, when it changes and at least every 30 seconds:
+
+```text
+api 1/3 running (updating); node2 preparing 2m10s; node3 pending 5s
+```
+
+The line includes the error of a failed task. When Swarm pauses or rolls back an update, the step fails right away instead of waiting for `running-check-timeout`.
+
+With `pull-progress: true` it also shows how much of an image a node has downloaded:
+
+```text
+api 1/3 running (updating); node2 preparing 2m10s, downloaded 45% (0.9 of 2.0 GB)
+```
+
+- Swarm does not report download progress, so the plugin requests the same image on the same node. Docker combines both downloads. A failed request only logs a warning.
+- The percentage needs the image size from the registry. For a private registry, set `registry-hosts`, `registry-username` and `registry-password`. Without the size, the line shows the downloaded bytes and layers.
+- The API key's user needs access to the registry in Portainer.
+- Docker sends progress in batches, so the numbers can be several seconds behind, or longer on a slow download.
 
 ## Deployment status
 

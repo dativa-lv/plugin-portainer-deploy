@@ -36,6 +36,7 @@ type Settings struct {
 	RegistryUsername   string
 	RegistryPassword   string
 	StackConfigs       bool
+	PullProgress       bool
 
 	// Timeouts parsed by Validate.
 	runningTimeout     time.Duration
@@ -199,19 +200,19 @@ func (p *Plugin) Flags() []cli.Flag {
 		&cli.StringSliceFlag{
 			Name:        "registry-hosts",
 			Sources:     cli.EnvVars("PLUGIN_REGISTRY_HOSTS"),
-			Usage:       "Registry hosts that get registry-username/registry-password in images-check mode; other registries are queried anonymously",
+			Usage:       "Registry hosts that get registry-username/registry-password in images-check mode and for pull-progress; other registries are queried anonymously",
 			Destination: &p.Settings.RegistryHosts,
 		},
 		&cli.StringFlag{
 			Name:        "registry-username",
 			Sources:     cli.EnvVars("PLUGIN_REGISTRY_USERNAME"),
-			Usage:       "Registry username for images-check",
+			Usage:       "Registry username for images-check and pull-progress",
 			Destination: &p.Settings.RegistryUsername,
 		},
 		&cli.StringFlag{
 			Name:        "registry-password",
 			Sources:     cli.EnvVars("PLUGIN_REGISTRY_PASSWORD"),
-			Usage:       "Registry password or token for images-check",
+			Usage:       "Registry password or token for images-check and pull-progress",
 			Destination: &p.Settings.RegistryPassword,
 		},
 		&cli.BoolFlag{
@@ -219,6 +220,12 @@ func (p *Plugin) Flags() []cli.Flag {
 			Sources:     cli.EnvVars("PLUGIN_STACK_CONFIGS"),
 			Usage:       "Create the stack's external Swarm configs from the configs folder next to the stack file",
 			Destination: &p.Settings.StackConfigs,
+		},
+		&cli.BoolFlag{
+			Name:        "pull-progress",
+			Sources:     cli.EnvVars("PLUGIN_PULL_PROGRESS"),
+			Usage:       "Show the download progress of images that nodes pull during the running check",
+			Destination: &p.Settings.PullProgress,
 		},
 	}
 }
