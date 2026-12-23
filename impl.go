@@ -169,6 +169,16 @@ func (p *Plugin) Execute(ctx context.Context) error {
 		RunningTimeout:    p.Settings.RunningTimeout,
 		HealthCheck:       p.Settings.HealthCheck,
 		HealthCheckURL:    p.Settings.HealthCheckURL,
+		PullProgress:      p.Settings.PullProgress,
+	}
+
+	if p.Settings.PullProgress {
+		registry, err := p.newImageVerifier()
+		if err != nil {
+			return err
+		}
+
+		config.registry = registry
 	}
 
 	// Initialize Portainer client

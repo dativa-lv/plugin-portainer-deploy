@@ -40,6 +40,8 @@ type Client struct {
 	RunningTimeout    string // passed to the stack as the RUNNING_CHECK_TIMEOUT variable
 	HealthCheck       bool
 	HealthCheckURL    string
+	PullProgress      bool
+	registry          imageVerifier // reads image sizes for PullProgress
 }
 
 // ResourceControl represents the access control settings for a resource in Portainer.
@@ -119,7 +121,9 @@ type portainerService struct {
 	} `json:"Spec"`
 	JobStatus    serviceJobStatus `json:"JobStatus"`
 	UpdateStatus struct {
-		State string `json:"State"`
+		State     string    `json:"State"`
+		StartedAt time.Time `json:"StartedAt,omitzero"`
+		Message   string    `json:"Message,omitempty"`
 	} `json:"UpdateStatus"`
 }
 
@@ -186,6 +190,8 @@ func NewClient(plugin *Plugin, c Client) (*Client, error) {
 		RunningTimeout:    c.RunningTimeout,
 		HealthCheck:       c.HealthCheck,
 		HealthCheckURL:    c.HealthCheckURL,
+		PullProgress:      c.PullProgress,
+		registry:          c.registry,
 	}, nil
 }
 
@@ -506,10 +512,18 @@ func (c *Client) SendPutRequest(ctx context.Context, resourceID string, jsonData
 // dockerTask holds the subset of a Docker Swarm task response used for running-state and job checks.
 type dockerTask struct {
 	ID           string           `json:"ID"`
+	CreatedAt    time.Time        `json:"CreatedAt,omitzero"`
 	ServiceID    string           `json:"ServiceID"`
+	Slot         int              `json:"Slot,omitempty"`
 	NodeID       string           `json:"NodeID"`
+	DesiredState string           `json:"DesiredState,omitempty"`
 	JobIteration swarmVersion     `json:"JobIteration"`
 	Status       dockerTaskStatus `json:"Status"`
+	Spec         struct {
+		ContainerSpec struct {
+			Image string `json:"Image"`
+		} `json:"ContainerSpec"`
+	} `json:"Spec"`
 }
 
 type dockerTaskStatus struct {
@@ -519,8 +533,14 @@ type dockerTaskStatus struct {
 
 // WaitForStackRunning polls the Docker Swarm tasks API until every service of the stack, except job
 // services, has its desired replicas running and no update in progress, or until timeout elapses
-// (zero means no limit). Runs every 5 seconds.
+// (zero means no limit). Runs every 5 seconds and logs what the services are waiting for.
 func (c *Client) WaitForStackRunning(ctx context.Context, endpointID int, timeout time.Duration) error {
+	progress := newProgressReporter(c, endpointID)
+	defer progress.wait()
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	operation := func() error {
 		// Get services in the stack
 		services, err := c.getStackServices(ctx, endpointID)
@@ -532,43 +552,17 @@ func (c *Client) WaitForStackRunning(ctx context.Context, endpointID int, timeou
 			return fmt.Errorf("stack %s has no services", c.StackName)
 		}
 
-		// Get all running tasks for the stack
-		filters := fmt.Sprintf(`{"label":["com.docker.stack.namespace=%s"],"desired-state":["running"]}`, c.StackName)
+		filters := fmt.Sprintf(`{"label":["com.docker.stack.namespace=%s"]}`, c.StackName)
 
 		tasks, err := c.getTasks(ctx, endpointID, filters)
 		if err != nil {
 			return err
 		}
 
-		// Verify each service has desired replicas running and update is complete
-		for _, service := range services {
-			// Job tasks run to completion instead of staying running. Jobs are checked before the
-			// running check: by UpdateStackServices in service-update mode and by WaitForStackJobs
-			// in stack deploys.
-			if service.isJob() {
-				continue
-			}
+		progress.report(ctx, services, tasks, time.Now())
 
-			desiredReplicas := service.Spec.Mode.Replicated.Replicas
-			runningCount := int64(0)
-
-			for _, task := range tasks {
-				if task.ServiceID == service.ID && task.Status.State == "running" {
-					runningCount++
-				}
-			}
-
-			if runningCount < desiredReplicas {
-				return fmt.Errorf(
-					"service %s: %d/%d replicas running",
-					service.Spec.Name, runningCount, desiredReplicas)
-			}
-
-			if service.UpdateStatus.State != "" && service.UpdateStatus.State != "completed" {
-				return fmt.Errorf(
-					"service %s: update in progress (state: %s)",
-					service.Spec.Name, service.UpdateStatus.State)
-			}
+		if err := checkServices(services, tasks); err != nil {
+			return err
 		}
 
 		log.Info().Msgf("Stack %s is running", c.StackName)

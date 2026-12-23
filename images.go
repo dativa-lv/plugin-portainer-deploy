@@ -74,9 +74,19 @@ func (p *Plugin) checkImages(ctx context.Context) error {
 		configsErr = checkStackConfigs(stacks, changedFiles())
 	}
 
-	privateRegistries, err := normalizeRegistryHosts(p.Settings.RegistryHosts)
+	verifier, err := p.newImageVerifier()
 	if err != nil {
 		return err
+	}
+
+	return errors.Join(rulesErr, configsErr, verifier.verifyAll(ctx, stackImages(stacks)))
+}
+
+// newImageVerifier creates a verifier that uses the registry settings.
+func (p *Plugin) newImageVerifier() (imageVerifier, error) {
+	privateRegistries, err := normalizeRegistryHosts(p.Settings.RegistryHosts)
+	if err != nil {
+		return imageVerifier{}, err
 	}
 
 	verifier := imageVerifier{
@@ -92,7 +102,7 @@ func (p *Plugin) checkImages(ctx context.Context) error {
 		}
 	}
 
-	return errors.Join(rulesErr, configsErr, verifier.verifyAll(ctx, stackImages(stacks)))
+	return verifier, nil
 }
 
 // normalizeRegistryHosts converts hosts to the names image references resolve to.
@@ -239,6 +249,13 @@ func (v imageVerifier) verify(ctx context.Context, image string) error {
 		return err
 	}
 
+	_, err = remote.Head(reference, v.remoteOptions(ctx, reference)...)
+
+	return err
+}
+
+// remoteOptions returns the options for requests to the registry of the image.
+func (v imageVerifier) remoteOptions(ctx context.Context, reference name.Reference) []remote.Option {
 	options := []remote.Option{
 		remote.WithContext(ctx),
 		remote.WithAuth(v.credentialsFor(reference.Context().RegistryStr())),
@@ -248,9 +265,7 @@ func (v imageVerifier) verify(ctx context.Context, image string) error {
 		options = append(options, remote.WithTransport(v.transport))
 	}
 
-	_, err = remote.Head(reference, options...)
-
-	return err
+	return options
 }
 
 // credentialsFor returns the credentials for a private registry and anonymous access for any other.
